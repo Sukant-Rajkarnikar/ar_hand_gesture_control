@@ -3,6 +3,8 @@ import numpy as np
 
 from src import math_functions
 from src.config import (
+    CUBE_EDGES,
+    CUBE_VERTICES,
     FINGER_DISTANCE_THRESHOLD,
     Gesture,
     PINCH_DISTANCE_THRESHOLD,
@@ -58,6 +60,27 @@ def spawn_cube(
     cv2.line(frame, f_tr, b_tr, color, thickness)
     cv2.line(frame, f_br, b_br, color, thickness)
     cv2.line(frame, f_bl, b_bl, color, thickness)
+
+
+def draw_rotated_cube(
+    frame: np.ndarray,
+    cx: int,
+    cy: int,
+    size: int,
+    angle_x: float,
+    angle_y: float,
+    color: tuple[int, int, int] = (0, 255, 255),
+) -> None:
+    projected: list[tuple[int, int]] = []
+    for vertex in CUBE_VERTICES:
+        rx, ry, rz = math_functions.rotate_3d_point(vertex, angle_x, angle_y)
+        scale = 4.0 / (4.0 - rz)
+        px = cx + int(rx * size * scale)
+        py = cy + int(ry * size * scale)
+        projected.append((px, py))
+
+    for start_idx, end_idx in CUBE_EDGES:
+        cv2.line(frame, projected[start_idx], projected[end_idx], color, 2)
 
 
 def finger_point(
@@ -162,7 +185,15 @@ def map_gestures(pixel_points: list[tuple[int, int]]) -> Gesture:
         return Gesture.SPAWN_ITEM
     if fist(index_fin, mid_fin, ring_fin, pinky_fin):
         return Gesture.DELETE_ITEM
-    if two_fingers(index_fin, mid_fin, ring_fin, pinky_fin):
+    if (
+        two_fingers(index_fin, mid_fin, ring_fin, pinky_fin)
+        and thumb > THUMB_DISTANCE_THRESHOLD
+    ):
+        return Gesture.ROTATE_ITEM
+    if (
+        two_fingers(index_fin, mid_fin, ring_fin, pinky_fin)
+        and thumb < THUMB_DISTANCE_THRESHOLD
+    ):
         return Gesture.MOVE_ITEM
     if get_pinch_zoom_distance(pixel_points) is not None:
         return Gesture.RESIZE_ITEM

@@ -1,8 +1,8 @@
 from src import math_functions
 from src.config import (
-    FINGER_ANGLE_THRESHOLD,
+    FINGER_CURLED_THRESHOLD,
+    FINGER_EXTENDED_THRESHOLD,
     Gesture,
-    INDEX_ANGLE_THRESHOLD,
     RESIZE_INDEX_ANGLE_THRESHOLD,
     THUMB_ANGLE_THRESHOLD,
 )
@@ -26,34 +26,42 @@ def map_gestures(pixel_points: list[tuple[int, int]]) -> Gesture:
     )
 
     if (
-        index_fin > INDEX_ANGLE_THRESHOLD
-        and mid_fin < FINGER_ANGLE_THRESHOLD
-        and ring_fin < FINGER_ANGLE_THRESHOLD
-        and pinky_fin < FINGER_ANGLE_THRESHOLD
+        index_fin > FINGER_EXTENDED_THRESHOLD
+        and mid_fin < FINGER_CURLED_THRESHOLD
+        and ring_fin < FINGER_CURLED_THRESHOLD
+        and pinky_fin < FINGER_CURLED_THRESHOLD
         and thumb < THUMB_ANGLE_THRESHOLD
     ):
         return Gesture.SPAWN_ITEM
     if (
-        index_fin < INDEX_ANGLE_THRESHOLD
-        and mid_fin < FINGER_ANGLE_THRESHOLD
-        and ring_fin < FINGER_ANGLE_THRESHOLD
-        and pinky_fin < FINGER_ANGLE_THRESHOLD
+        index_fin < FINGER_CURLED_THRESHOLD
+        and mid_fin < FINGER_CURLED_THRESHOLD
+        and ring_fin < FINGER_CURLED_THRESHOLD
+        and pinky_fin < FINGER_CURLED_THRESHOLD
         and thumb < THUMB_ANGLE_THRESHOLD
     ):
         return Gesture.DELETE_ITEM
     if (
-        index_fin > INDEX_ANGLE_THRESHOLD
-        and mid_fin > FINGER_ANGLE_THRESHOLD
-        and ring_fin < FINGER_ANGLE_THRESHOLD
-        and pinky_fin < FINGER_ANGLE_THRESHOLD
+        index_fin > FINGER_EXTENDED_THRESHOLD
+        and mid_fin > FINGER_EXTENDED_THRESHOLD
+        and ring_fin < FINGER_CURLED_THRESHOLD
+        and pinky_fin < FINGER_CURLED_THRESHOLD
         and thumb < THUMB_ANGLE_THRESHOLD
     ):
         return Gesture.MOVE_ITEM
     if (
+        index_fin > FINGER_EXTENDED_THRESHOLD
+        and mid_fin > FINGER_EXTENDED_THRESHOLD
+        and ring_fin < FINGER_CURLED_THRESHOLD
+        and pinky_fin < FINGER_CURLED_THRESHOLD
+        and thumb > THUMB_ANGLE_THRESHOLD
+    ):
+        return Gesture.ROTATE_ITEM
+    if (
         index_fin > RESIZE_INDEX_ANGLE_THRESHOLD
-        and mid_fin < FINGER_ANGLE_THRESHOLD
-        and ring_fin < FINGER_ANGLE_THRESHOLD
-        and pinky_fin < FINGER_ANGLE_THRESHOLD
+        and mid_fin < FINGER_CURLED_THRESHOLD
+        and ring_fin < FINGER_CURLED_THRESHOLD
+        and pinky_fin < FINGER_CURLED_THRESHOLD
         and thumb > THUMB_ANGLE_THRESHOLD
     ):
         return Gesture.RESIZE_ITEM

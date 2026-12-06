@@ -5,23 +5,28 @@ import mediapipe as mp
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 
-from src import angle_gestures, distance_gestures
+from src import angle_gestures, distance_gestures, math_functions
 from src.config import (
     CAMERA_INDEX,
-    DEFAULT_OBJECT_RADIUS,
+    CUBE_COLOR,
+    DEFAULT_CUBE_ANGLE_X,
+    DEFAULT_CUBE_ANGLE_Y,
+    DEFAULT_OBJECT_SIZE,
     DetectionMode,
     FPS_WARMUP_FRAMES,
+    GESTURE_DEBOUNCE_FRAMES,
     Gesture,
     HAND_CONNECTIONS,
-    MAX_OBJECT_RADIUS,
+    MAX_OBJECT_SIZE,
     MIN_HAND_DETECTION_CONFIDENCE,
     MIN_HAND_PRESENCE_CONFIDENCE,
-    MIN_OBJECT_RADIUS,
+    MIN_OBJECT_SIZE,
     MIN_PINCH_ANGLE,
     MIN_PINCH_DISTANCE,
     MIN_TRACKING_CONFIDENCE,
     MODEL_PATH,
     NUM_HANDS,
+    ROTATION_SENSITIVITY,
     WINDOW_NAME,
     ZOOM_SMOOTHING_ALPHA,
 )
@@ -41,14 +46,22 @@ def main() -> None:
 
     mode = DetectionMode.ANGLE
     current_gesture = Gesture.NONE
+    pending_gesture = Gesture.NONE
+    pending_count = 0
 
-    ball_active = False
-    ball_radius = DEFAULT_OBJECT_RADIUS
-    ball_x, ball_y = 0, 0
+    cube_active = False
+    cube_size = DEFAULT_OBJECT_SIZE
+    cube_x, cube_y = 0, 0
+    cube_angle_x = DEFAULT_CUBE_ANGLE_X
+    cube_angle_y = DEFAULT_CUBE_ANGLE_Y
+
+    is_moving = False
+    is_rotating = False
+    prev_rot_x, prev_rot_y = 0, 0
 
     is_zooming = False
     start_pinch_value = 0.0
-    start_ball_radius = 0
+    start_cube_size = 0
 
     prev_time = 0.0
     min_fps = float("inf")
@@ -67,7 +80,6 @@ def main() -> None:
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
 
         detection_result = detector.detect(mp_image)
-        current_gesture = Gesture.NONE
 
         if detection_result.hand_landmarks:
             # Pair each hand's 21 landmarks with its handedness classification
@@ -92,27 +104,65 @@ def main() -> None:
                     cv2.circle(frame, (px, py), 5, (223, 192, 131), -1)
 
                 if mode == DetectionMode.ANGLE:
-                    current_gesture = angle_gestures.map_gestures(pixel_points)
+                    raw_gesture = angle_gestures.map_gestures(pixel_points)
                 else:
-                    current_gesture = distance_gestures.map_gestures(
-                        pixel_points
-                    )
+                    raw_gesture = distance_gestures.map_gestures(pixel_points)
 
-                if current_gesture != Gesture.RESIZE_ITEM or not ball_active:
+                if raw_gesture == pending_gesture:
+                    pending_count += 1
+                else:
+                    pending_gesture = raw_gesture
+                    pending_count = 1
+
+                if pending_count >= GESTURE_DEBOUNCE_FRAMES:
+                    current_gesture = pending_gesture
+
+                if current_gesture != Gesture.MOVE_ITEM or not cube_active:
+                    is_moving = False
+                if current_gesture != Gesture.ROTATE_ITEM or not cube_active:
+                    is_rotating = False
+                if current_gesture != Gesture.RESIZE_ITEM or not cube_active:
                     is_zooming = False
 
                 match current_gesture:
                     case Gesture.SPAWN_ITEM:
-                        if not ball_active:
-                            ball_x, ball_y = pixel_points[8]
-                            ball_active = True
+                        if not cube_active:
+                            cube_x, cube_y = pixel_points[8]
+                            cube_angle_x = DEFAULT_CUBE_ANGLE_X
+                            cube_angle_y = DEFAULT_CUBE_ANGLE_Y
+                            cube_active = True
                     case Gesture.DELETE_ITEM:
-                        ball_active = False
+                        cube_active = False
                     case Gesture.MOVE_ITEM:
-                        if ball_active:
-                            ball_x, ball_y = pixel_points[8]
+                        if cube_active:
+                            if not is_moving:
+                                if math_functions.is_point_in_bounds(
+                                    pixel_points[8],
+                                    (cube_x, cube_y),
+                                    cube_size,
+                                ):
+                                    is_moving = True
+                            if is_moving:
+                                cube_x, cube_y = pixel_points[8]
+                    case Gesture.ROTATE_ITEM:
+                        if cube_active:
+                            if not is_rotating:
+                                if math_functions.is_point_in_bounds(
+                                    pixel_points[8],
+                                    (cube_x, cube_y),
+                                    cube_size,
+                                ):
+                                    is_rotating = True
+                                    prev_rot_x, prev_rot_y = pixel_points[8]
+                            else:
+                                curr_x, curr_y = pixel_points[8]
+                                dx = curr_x - prev_rot_x
+                                dy = curr_y - prev_rot_y
+                                cube_angle_y += dx * ROTATION_SENSITIVITY
+                                cube_angle_x -= dy * ROTATION_SENSITIVITY
+                                prev_rot_x, prev_rot_y = curr_x, curr_y
                     case Gesture.RESIZE_ITEM:
-                        if ball_active:
+                        if cube_active:
                             if mode == DetectionMode.ANGLE:
                                 zoom_value: float | None = (
                                     angle_gestures.get_pinch_zoom_angle(
@@ -134,22 +184,27 @@ def main() -> None:
                                     start_pinch_value = max(
                                         zoom_value, min_start
                                     )
-                                    start_ball_radius = ball_radius
+                                    start_cube_size = cube_size
                                 else:
                                     ratio = zoom_value / start_pinch_value
-                                    target_radius = start_ball_radius * ratio
-                                    smoothed_radius = int(
-                                        ZOOM_SMOOTHING_ALPHA * target_radius
+                                    target_size = start_cube_size * ratio
+                                    smoothed_size = int(
+                                        ZOOM_SMOOTHING_ALPHA * target_size
                                         + (1.0 - ZOOM_SMOOTHING_ALPHA)
-                                        * ball_radius
+                                        * cube_size
                                     )
-                                    ball_radius = max(
-                                        MIN_OBJECT_RADIUS,
-                                        min(MAX_OBJECT_RADIUS, smoothed_radius),
+                                    cube_size = max(
+                                        MIN_OBJECT_SIZE,
+                                        min(MAX_OBJECT_SIZE, smoothed_size),
                                     )
                             else:
                                 is_zooming = False
         else:
+            current_gesture = Gesture.NONE
+            pending_gesture = Gesture.NONE
+            pending_count = 0
+            is_moving = False
+            is_rotating = False
             is_zooming = False
 
         curr_time = time.time()
@@ -171,6 +226,15 @@ def main() -> None:
             cv2.FONT_HERSHEY_SIMPLEX,
             0.7,
             (255, 255, 0),
+            2,
+        )
+        cv2.putText(
+            frame,
+            f"Gesture: {current_gesture.name}",
+            (20, 75),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (0, 255, 255),
             2,
         )
         cv2.putText(
@@ -202,8 +266,16 @@ def main() -> None:
                 2,
             )
 
-        if ball_active:
-            distance_gestures.spawn_item(ball_x, ball_y, frame, ball_radius)
+        if cube_active:
+            distance_gestures.draw_rotated_cube(
+                frame,
+                cube_x,
+                cube_y,
+                cube_size,
+                cube_angle_x,
+                cube_angle_y,
+                CUBE_COLOR,
+            )
 
         cv2.imshow(WINDOW_NAME, frame)
         key = cv2.waitKey(1) & 0xFF
@@ -215,7 +287,19 @@ def main() -> None:
                 if mode == DetectionMode.ANGLE
                 else DetectionMode.ANGLE
             )
+            current_gesture = Gesture.NONE
+            pending_gesture = Gesture.NONE
+            pending_count = 0
+            is_moving = False
+            is_rotating = False
             is_zooming = False
+            min_fps = float("inf")
+            max_fps = 0.0
+            frame_count = 0
+        elif key == ord("r"):
+            min_fps = float("inf")
+            max_fps = 0.0
+            frame_count = 0
 
     cap.release()
     cv2.destroyAllWindows()
